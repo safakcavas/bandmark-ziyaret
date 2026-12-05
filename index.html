@@ -28,16 +28,13 @@ h2{font-size:14px;margin:0 0 10px;color:var(--mute);font-weight:600;text-transfo
 .chart div:hover::after{content:attr(data-t);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:#000;padding:3px 6px;border-radius:5px;font-size:12px;white-space:nowrap}
 table{width:100%;border-collapse:collapse}td,th{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}th{color:var(--mute);font-weight:600}
 tr.new{animation:hl 3s}@keyframes hl{from{background:rgba(61,220,151,.25)}to{background:transparent}}
-.login{max-width:420px;margin:12vh auto;text-align:center}.login input{width:100%;margin:12px 0}
-.err{color:#ff8a8a;margin-top:8px;min-height:20px}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 <script>
-const API = 'https://bandmark.pro/api/admin/visits.json';
+const API = 'https://bandmark.pro/api/visits/summary.json';
 const REFRESH_MS = 10000;
-const KEY_STORE = 'bm-visit-key';
 const names = new Intl.DisplayNames(['tr'], { type: 'region' });
 const fmtTime = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'medium' });
 let days = 1, timer = null, seen = new Set(), first = true;
@@ -45,24 +42,11 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const flag = (cc) => cc && cc !== 'XX' ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : '🌐';
 const cname = (cc) => { if (cc === 'XX') return 'Bilinmiyor'; try { return names.of(cc) || cc; } catch { return cc; } };
-const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
-const setKey = (k) => { try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
-
-function login(msg = '') {
-  clearInterval(timer);
-  $('#app').innerHTML = `<div class="login card"><h1>Bandmark canlı ziyaretler</h1>
-  <p class="m">Rapor anahtarını gir (VISIT_STATS_KEY). Yalnız bu tarayıcıda saklanır.</p>
-  <input id="k" type="password" placeholder="Anahtar" autocomplete="off"><button class="sel" id="go">Giriş</button>
-  <div class="err">${esc(msg)}</div></div>`;
-  const go = () => { const k = $('#k').value.trim(); if (k) { setKey(k); start(); } };
-  $('#go').onclick = go; $('#k').onkeydown = (e) => e.key === 'Enter' && go();
-}
 
 function shell() {
   $('#app').innerHTML = `<header><div><h1>Bandmark — canlı ziyaretler</h1>
   <span class="live"><span class="dot" id="dot"></span><span id="st">Bağlanıyor…</span></span></div>
-  <div class="ctl">${[[1,'Bugün'],[7,'7 gün'],[30,'30 gün'],[90,'90 gün']].map(([d,l]) => `<button data-d="${d}" class="${d===days?'sel':''}">${l}</button>`).join('')}
-  <button id="out" title="Anahtarı bu tarayıcıdan sil">Çıkış</button></div></header>
+  <div class="ctl">${[[1,'Bugün'],[7,'7 gün'],[30,'30 gün'],[90,'90 gün']].map(([d,l]) => `<button data-d="${d}" class="${d===days?'sel':''}">${l}</button>`).join('')}</div></header>
   <div class="kpis"><div class="card kpi"><div class="v" id="today">–</div><div class="l">Bugün (TR saati)</div></div>
   <div class="card kpi"><div class="v" id="total">–</div><div class="l" id="totalL">Seçili dönem</div></div>
   <div class="card kpi"><div class="v" id="ncountry">–</div><div class="l">Farklı ülke</div></div>
@@ -71,7 +55,6 @@ function shell() {
   <div class="card"><h2>Günlük</h2><div class="chart" id="chart"></div><h2 style="margin-top:16px">Kaynak</h2><div id="sources"></div></div></div>
   <div class="card"><h2>Son girişler</h2><table><thead><tr><th>Zaman</th><th>Ülke</th><th>Sayfa</th><th>Kaynak</th><th>Cihaz</th></tr></thead><tbody id="recent"></tbody></table></div>`;
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { days = +b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('sel', x === b)); load(); });
-  $('#out').onclick = () => { setKey(''); login(); };
 }
 
 function rows(list, total, label) {
@@ -97,8 +80,7 @@ function render(d) {
 
 async function load() {
   try {
-    const res = await fetch(`${API}?days=${days}`, { headers: { 'X-Visit-Key': getKey() }, cache: 'no-store' });
-    if (res.status === 401) return login('Anahtar yanlış.');
+    const res = await fetch(`${API}?days=${days}`, { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     render(await res.json());
     $('#dot').classList.add('on'); $('#st').textContent = 'Canlı · son güncelleme ' + new Date().toLocaleTimeString('tr-TR');
@@ -111,8 +93,8 @@ function start() {
   shell(); first = true; seen = new Set(); load();
   clearInterval(timer); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && getKey()) load(); });
-getKey() ? start() : login();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+start();
 </script>
 </body>
 </html>
