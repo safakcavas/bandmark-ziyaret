@@ -53,6 +53,7 @@ function shell() {
   <div class="card kpi"><div class="v" id="mobile">–</div><div class="l">Mobil oranı</div></div></div>
   <div class="grid"><div class="card"><h2>Ülkeler</h2><div id="countries"></div></div>
   <div class="card"><h2>Günlük</h2><div class="chart" id="chart"></div><h2 style="margin-top:16px">Kaynak</h2><div id="sources"></div></div></div>
+  <div class="card" style="margin-bottom:12px"><h2>Şu an sitede <span id="liveN"></span> <span class="m" style="text-transform:none;letter-spacing:0">(son 5 dk)</span></h2><table><thead><tr><th>Ülke</th><th>Şu anki sayfa</th><th>Giriş sayfası</th><th>Kaynak</th><th>Cihaz</th><th>Son hareket</th></tr></thead><tbody id="livebody"></tbody></table></div>
   <div class="card"><h2>Son girişler</h2><table><thead><tr><th>Zaman</th><th>Ülke</th><th>Sayfa</th><th>Kaynak</th><th>Cihaz</th></tr></thead><tbody id="recent"></tbody></table></div>`;
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { days = +b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('sel', x === b)); load(); });
 }
@@ -63,7 +64,13 @@ function rows(list, total, label) {
     return `<div class="row"><span>${label(k)}</span><span class="n">${n}</span><span class="n m">%${p}</span><div class="bar"><i style="width:${p}%"></i></div></div>`; }).join('');
 }
 
+const pageLabel = (p) => { p = String(p || '/'); if (p === '/') return 'Ana sayfa'; const m = p.match(/^\/app\/(.+)$/); return m ? `Uygulama › ${m[1].replace(/-/g, ' ')}` : p; };
+const ago = (iso) => { const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000)); return s < 60 ? `${s} sn önce` : `${Math.round(s / 60)} dk önce`; };
+
 function render(d) {
+  const live = Array.isArray(d.live) ? d.live : [];
+  $('#liveN').textContent = `· ${live.length}`;
+  $('#livebody').innerHTML = live.map((v) => `<tr><td>${flag(v.country)} ${esc(cname(v.country))}</td><td><b>${esc(pageLabel(v.path))}</b></td><td class="m">${esc(pageLabel(v.entryPath))}</td><td>${esc(v.source || '–')}</td><td>${esc(v.device)}</td><td class="m">${esc(ago(v.lastSeen))}</td></tr>`).join('') || '<tr><td colspan="6" class="m">Şu an sitede kimse yok</td></tr>';
   $('#today').textContent = d.today; $('#total').textContent = d.total;
   $('#totalL').textContent = d.days === 1 ? 'Seçili dönem: bugün' : `Son ${d.days} gün`;
   $('#ncountry').textContent = d.countries.filter(([c]) => c !== 'XX').length;
@@ -74,7 +81,7 @@ function render(d) {
   const daily = [...d.daily].reverse(), max = Math.max(1, ...daily.map((x) => x.total));
   $('#chart').innerHTML = daily.length ? daily.map((x) => `<div style="height:${x.total / max * 100}%" data-t="${esc(x.day)}: ${x.total}"></div>`).join('') : '<span class="m">Henüz veri yok</span>';
   $('#recent').innerHTML = d.recent.map((r) => { const id = r.at + r.path + r.country; const isNew = !first && !seen.has(id); seen.add(id);
-    return `<tr class="${isNew ? 'new' : ''}"><td>${r.at ? esc(fmtTime.format(new Date(r.at))) : ''}</td><td>${flag(r.country)} ${esc(cname(r.country))}</td><td>${esc(r.path)}</td><td>${esc(r.source)}</td><td>${esc(r.device)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="m">Henüz giriş yok</td></tr>';
+    return `<tr class="${isNew ? 'new' : ''}"><td>${r.at ? esc(fmtTime.format(new Date(r.at))) : ''}</td><td>${flag(r.country)} ${esc(cname(r.country))}</td><td>${esc(pageLabel(r.path))}</td><td>${esc(r.source)}</td><td>${esc(r.device)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="m">Henüz giriş yok</td></tr>';
   first = false;
 }
 
