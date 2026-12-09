@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Bandmark — Canlı ziyaretler</title>
+<title>Bandmark — Panel</title>
 <style>
 :root{--bg:#0f1430;--card:#171e42;--line:#273061;--ink:#e8ebf7;--mute:#9aa3c7;--acc:#7c9bff;--ok:#3ddc97}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
@@ -27,6 +27,14 @@ h2{font-size:14px;margin:0 0 10px;color:var(--mute);font-weight:600;text-transfo
 .chart div{flex:1;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px;position:relative}
 .chart div:hover::after{content:attr(data-t);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:#000;padding:3px 6px;border-radius:5px;font-size:12px;white-space:nowrap}
 table{width:100%;border-collapse:collapse}td,th{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}th{color:var(--mute);font-weight:600}
+.tabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.tabs a{color:var(--mute);text-decoration:none;padding:9px 14px;border-bottom:2px solid transparent;font-weight:600}
+.tabs a.sel{color:var(--ink);border-color:var(--acc)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--line);color:var(--ink)}
+.pill.paid{background:var(--ok);color:#0f1430;font-weight:600}.pill.warn{background:#ffb454;color:#0f1430}
+.ubar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.ubar input[type=search]{flex:1;min-width:200px}
+.keybox{max-width:440px;margin:40px auto;text-align:center}.keybox input{width:100%;margin:12px 0}.err{color:#ff7a7a}
+.scroll{overflow-x:auto}td.nw{white-space:nowrap}
 td.trail{max-width:520px;line-height:1.6}tr.new{animation:hl 3s}@keyframes hl{from{background:rgba(61,220,151,.25)}to{background:transparent}}
 </style>
 </head>
@@ -44,7 +52,8 @@ const flag = (cc) => cc && cc !== 'XX' ? String.fromCodePoint(...[...cc].map((c)
 const cname = (cc) => { if (cc === 'XX') return 'Bilinmiyor'; try { return names.of(cc) || cc; } catch { return cc; } };
 
 function shell() {
-  $('#app').innerHTML = `<header><div><h1>Bandmark — canlı ziyaretler</h1>
+  $('#app').innerHTML = `<nav class="tabs"><a href="#ziyaretler" data-tab="vis">Ziyaretler</a><a href="#kullanicilar" data-tab="usr">Kullanıcılar</a></nav>
+  <section id="vis"><header><div><h1>Bandmark — canlı ziyaretler</h1>
   <span class="live"><span class="dot" id="dot"></span><span id="st">Bağlanıyor…</span></span></div>
   <div class="ctl">${[[1,'Bugün'],[7,'7 gün'],[30,'30 gün'],[90,'90 gün']].map(([d,l]) => `<button data-d="${d}" class="${d===days?'sel':''}">${l}</button>`).join('')}</div></header>
   <div class="kpis"><div class="card kpi"><div class="v" id="today">–</div><div class="l">Bugün (TR saati)</div></div>
@@ -54,7 +63,8 @@ function shell() {
   <div class="grid"><div class="card"><h2>Ülkeler</h2><div id="countries"></div></div>
   <div class="card"><h2>Günlük</h2><div class="chart" id="chart"></div><h2 style="margin-top:16px">Kaynak</h2><div id="sources"></div></div></div>
   <div class="card" style="margin-bottom:12px"><h2>Şu an sitede <span id="liveN"></span> <span class="m" style="text-transform:none;letter-spacing:0">(son 5 dk)</span></h2><table><thead><tr><th>Ülke</th><th>Şu anki sayfa</th><th>Giriş sayfası</th><th>Gezdiği</th><th>Kaynak</th><th>Cihaz</th><th>Son hareket</th></tr></thead><tbody id="livebody"></tbody></table></div>
-  <div class="card"><h2>Son girişler</h2><table><thead><tr><th>Zaman</th><th>Ülke</th><th>Gezdiği sayfalar</th><th>Kaynak</th><th>Cihaz</th></tr></thead><tbody id="recent"></tbody></table></div>`;
+  <div class="card"><h2>Son girişler</h2><table><thead><tr><th>Zaman</th><th>Ülke</th><th>Gezdiği sayfalar</th><th>Kaynak</th><th>Cihaz</th></tr></thead><tbody id="recent"></tbody></table></div></section>
+  <section id="usr" hidden></section>`;
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { days = +b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('sel', x === b)); load(); });
 }
 
@@ -96,11 +106,99 @@ async function load() {
   }
 }
 
-function start() {
-  shell(); first = true; seen = new Set(); load();
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+// ---- Kullanıcılar (yalnız anahtarla; kişisel veri) ----
+const USERS_API = 'https://bandmark.pro/api/admin/users.json';
+const KEY_STORE = 'bm:adminKey';
+const fmtDay = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' });
+let users = null, uq = '', ufilter = 'all', usort = 'createdAt', utimer = null;
+const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
+const setKey = (k) => { try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
+const rel = (v) => { if (!v) return '–'; const s = (Date.now() - Date.parse(v)) / 1000; if (s < 3600) return `${Math.max(1, Math.round(s / 60))} dk önce`; if (s < 86400) return `${Math.round(s / 3600)} sa önce`; const d = Math.round(s / 86400); return d < 30 ? `${d} gün önce` : fmtDay.format(new Date(v)); };
+const planLabel = (p) => ({ free: 'Free', starter: 'Starter', intensive: 'Intensive', mastery: 'Mastery' })[p] || p;
+
+function keyForm(msg) {
+  $('#usr').innerHTML = `<div class="card keybox"><h2>Kullanıcı bilgileri</h2><p class="m">Bu sekme kişisel veri gösterir; panel anahtarı gerekir. Anahtar yalnız bu tarayıcıda saklanır.</p>
+  <form id="kf"><input type="password" id="kin" placeholder="Panel anahtarı" autocomplete="off" required><button class="sel" type="submit">Aç</button></form>${msg ? `<p class="err">${esc(msg)}</p>` : ''}</div>`;
+  $('#kf').onsubmit = (e) => { e.preventDefault(); setKey($('#kin').value.trim()); loadUsers(true); };
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+function usersShell() {
+  $('#usr').innerHTML = `<header><div><h1>Bandmark — kullanıcılar</h1><span class="live"><span class="dot" id="udot"></span><span id="ust">Yükleniyor…</span></span></div>
+  <div class="ctl"><button id="urefresh">Yenile</button><button id="ulogout">Anahtarı unut</button></div></header>
+  <div class="kpis"><div class="card kpi"><div class="v" id="uTotal">–</div><div class="l">Toplam kullanıcı</div></div>
+  <div class="card kpi"><div class="v" id="uToday">–</div><div class="l">Bugün kayıt (TR)</div></div>
+  <div class="card kpi"><div class="v" id="u7">–</div><div class="l">Son 7 gün kayıt</div></div>
+  <div class="card kpi"><div class="v" id="uAct">–</div><div class="l">Son 7 gün aktif</div></div>
+  <div class="card kpi"><div class="v" id="uPaid">–</div><div class="l">Premium (aktif)</div></div></div>
+  <div class="grid"><div class="card"><h2>Giriş yöntemi</h2><div id="uProv"></div></div><div class="card"><h2>Sınav</h2><div id="uTrack"></div></div></div>
+  <div class="card"><div class="ubar"><input type="search" id="uq" placeholder="E-posta veya ad ara…" value="${esc(uq)}">
+  <select id="uf"><option value="all">Hepsi</option><option value="paid">Premium</option><option value="free">Free</option><option value="new7">Son 7 gün kayıt</option><option value="unverified">E-posta doğrulanmamış</option></select>
+  <select id="us"><option value="createdAt">Sıra: kayıt tarihi</option><option value="lastActiveAt">Sıra: son aktif</option><option value="xp">Sıra: XP</option><option value="attempts">Sıra: deneme sayısı</option></select>
+  <span class="m" id="uN"></span></div>
+  <div class="scroll"><table><thead><tr><th>Kayıt</th><th>E-posta</th><th>Ad</th><th>Giriş</th><th>Plan</th><th>Sınav · hedef</th><th>XP</th><th>Deneme</th><th>Seri</th><th>Son aktif</th></tr></thead><tbody id="ubody"></tbody></table></div></div>`;
+  $('#uf').value = ufilter; $('#us').value = usort;
+  $('#uq').oninput = (e) => { uq = e.target.value; renderUsers(); };
+  $('#uf').onchange = (e) => { ufilter = e.target.value; renderUsers(); };
+  $('#us').onchange = (e) => { usort = e.target.value; renderUsers(); };
+  $('#urefresh').onclick = () => loadUsers(true, true);
+  $('#ulogout').onclick = () => { setKey(''); users = null; keyForm(); };
+}
+
+function renderUsers() {
+  if (!users || !$('#ubody')) return;
+  const d = users;
+  $('#uTotal').textContent = d.total; $('#uToday').textContent = d.newToday; $('#u7').textContent = d.new7; $('#uAct').textContent = d.active7; $('#uPaid').textContent = d.paid;
+  $('#uProv').innerHTML = rows(d.providers, d.total, esc);
+  $('#uTrack').innerHTML = rows(d.tracks, d.total, esc);
+  const q = uq.trim().toLowerCase(), week = Date.now() - 7 * 86400000;
+  let list = d.users.filter((u) => (!q || u.email.toLowerCase().includes(q) || u.name.toLowerCase().includes(q))
+    && (ufilter === 'all' || (ufilter === 'paid' && u.plan !== 'free') || (ufilter === 'free' && u.plan === 'free')
+      || (ufilter === 'new7' && u.createdAt && Date.parse(u.createdAt) >= week) || (ufilter === 'unverified' && !u.emailVerified)));
+  list = [...list].sort((a, b) => usort === 'xp' || usort === 'attempts' ? b[usort] - a[usort] : String(b[usort] || '').localeCompare(String(a[usort] || '')));
+  $('#uN').textContent = `${list.length} kişi`;
+  $('#ubody').innerHTML = list.map((u) => `<tr title="uid: ${esc(u.uid)}">
+    <td class="nw">${u.createdAt ? esc(fmtTime.format(new Date(u.createdAt))) : '–'}</td>
+    <td>${esc(u.email || '–')}${u.emailVerified ? '' : ' <span class="pill warn" title="E-posta doğrulanmamış">!</span>'}${u.disabled ? ' <span class="pill warn">kapalı</span>' : ''}${u.deletionRequested ? ' <span class="pill warn">silme istedi</span>' : ''}</td>
+    <td>${esc(u.name || '–')}</td><td>${esc(u.providers.join(', '))}</td>
+    <td class="nw"><span class="pill ${u.plan !== 'free' ? 'paid' : ''}">${esc(planLabel(u.plan))}</span>${u.planExpiresAt && u.plan !== 'free' ? ` <span class="m">→ ${esc(fmtDay.format(new Date(u.planExpiresAt)))}</span>` : ''}</td>
+    <td>${u.track ? esc(u.track.toUpperCase()) : '<span class="m">–</span>'}${u.target ? ` · ${esc(u.target)}` : ''}</td>
+    <td class="n">${u.xp}</td><td class="n">${u.attempts}</td><td class="n">${u.streakDays}</td><td class="m nw">${esc(rel(u.lastActiveAt))}</td></tr>`).join('')
+    || '<tr><td colspan="10" class="m">Eşleşen kullanıcı yok</td></tr>';
+}
+
+async function loadUsers(showShell, fresh) {
+  const key = getKey();
+  if (!key) { keyForm(); return; }
+  if (showShell || !$('#ubody')) usersShell();
+  renderUsers();
+  try {
+    const res = await fetch(USERS_API + (fresh ? '?fresh=1' : ''), { cache: 'no-store', headers: { Authorization: 'Bearer ' + key } });
+    if (res.status === 401) { setKey(''); users = null; keyForm('Anahtar yanlış.'); return; }
+    if (res.status === 429) { keyForm('Çok fazla hatalı deneme, 10 dk sonra tekrar dene.'); return; }
+    if (res.status === 404) throw new Error('sunucuda panel anahtarı tanımlı değil');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    users = await res.json(); renderUsers();
+    $('#udot').classList.add('on'); $('#ust').textContent = 'Güncel · ' + new Date(users.generatedAt).toLocaleTimeString('tr-TR');
+  } catch (e) {
+    if ($('#udot')) { $('#udot').classList.remove('on'); $('#ust').textContent = 'Okunamadı (' + e.message + ')'; }
+  }
+}
+
+function tab() { return location.hash === '#kullanicilar' ? 'usr' : 'vis'; }
+function route() {
+  const t = tab();
+  document.querySelectorAll('[data-tab]').forEach((a) => a.classList.toggle('sel', a.dataset.tab === t));
+  $('#vis').hidden = t !== 'vis'; $('#usr').hidden = t !== 'usr';
+  clearInterval(timer); clearInterval(utimer);
+  if (t === 'vis') { load(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); }
+  else { loadUsers(!users); utimer = setInterval(() => { if (!document.hidden && getKey()) loadUsers(false); }, 60000); }
+}
+
+function start() {
+  shell(); first = true; seen = new Set(); route();
+}
+window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) (tab() === 'vis' ? load() : getKey() && loadUsers(false)); });
 start();
 </script>
 </body>
